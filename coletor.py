@@ -206,7 +206,7 @@ def aimg(a):
     return f
 with ThreadPoolExecutor(8) as ex: AF = list(ex.map(aimg, A))
 q_a = q = sorted({f for f in AF if f})
-asheet = Image.new('RGB', (16 * 72, max(1, (len(q) + 15) // 16) * 72), (36, 10, 28))
+asheet = Image.new('RGB', (16 * 72, max(1, (len(q) + 15) // 16) * 72), (28, 31, 37))
 for k, f in enumerate(q):
     g_ = Image.open(f).convert('RGBA').resize((72, 72), Image.LANCZOS); asheet.paste(g_, (k % 16 * 72, k // 16 * 72), g_)
 for a, f in zip(A, AF):
@@ -439,6 +439,49 @@ def china():
     print('china:', len(L), 'comps,', sum('cn' in c for c in comps), 'ligadas,', new, 'novas', [(c['pt'], c['cn']['t'], c['cn']['avg']) for c in comps if 'cn' in c])
     return st['updatedAt'][:10]
 cnd = safe(china)()
+# ---- arte dos campeoes e simbolos das sinergias (nao essencial: na falha ficam os arquivos e listas anteriores)
+try: OLD = json.load(open(OUT + '/meta.json'))
+except Exception: OLD = {}
+def artes():
+    J = json.loads(get('https://www.aitft.com/jcc-s19.json')); H = 'https://www.aitft.com'
+    mem = {t['name']: [CNU[u['id']] for u in J['units'] if t['name'] in u['traits'] and u['id'] in CNU] for t in J['traits']}
+    # liga cada sinergia chinesa a inglesa comparando quantas unidades dela aparecem nas comps do OP.GG
+    base = [({re.sub(r'^\d+ ', '', t): int(t.split(' ')[0]) for t in c['traits'] if t[0].isdigit()}, {u['n'] for u in c['units']}) for c in comps if not c.get('src')]
+    P_ = []
+    for n, us in mem.items():
+        for e in tr:
+            v = [(b[0].get(e, 0), len(b[1] & set(us))) for b in base]; v = [x for x in v if x[0] or x[1]]
+            if v and any(x[0] for x in v): P_.append((sum(x[0] == x[1] for x in v) / len(v), len(v), n, e))
+    FX = {'五杀乐队': 'Pentakill', '摇滚恶魔': 'Rock', 'K/DA': 'K/DA', '真实伤害': 'True Damage', '天才': 'Prodigy', '离子火花': 'Ionic Spark', '经纪人': 'Manager', '说唱女王': 'Freestyle'}
+    par = {n: e for n, e in FX.items() if n in mem and e in tr}
+    for s, _, n, e in sorted(P_, reverse=True):
+        if s >= .5 and n not in par and e not in par.values(): par[n] = e
+    T_ = [t for t in J['traits'] if t['name'] in par]
+    nv = {par[t['name']]: sorted(b['count'] for b in t['breakpoints']) for t in T_}
+    for c in comps:
+        if c['traits']: continue
+        ns = {u['n'] for u in c['units']}
+        c['traits'] = [f'{k} {par[t["name"]]}' for t in T_ for k in [len(ns & set(mem[t['name']]))] if k >= nv[par[t['name']]][0]]
+    U_ = [u for u in J['units'] if u['id'] in CNU and u.get('banner')]
+    names, src_ = [CNU[u['id']] for u in U_], [t['icon'] for t in T_] + [u['banner'] for u in U_]
+    r_ = dict(art=names, tri=[[par[t['name']], nv[par[t['name']]]] for t in T_], artsrc=hash_(src_))
+    if OLD.get('artsrc') == r_['artsrc'] and all(os.path.exists(OUT + f) for f in ('/arte.webp', '/sinergias.webp')): return r_
+    import io
+    def g(p, z, alfa):
+        i = Image.open(io.BytesIO(get(H + p, True))); return i.convert('RGBA' if alfa else 'RGB').resize(z, Image.LANCZOS)
+    with ThreadPoolExecutor(8) as ex:
+        ti = list(ex.map(lambda t: g(t['icon'], (64, 64), 1), T_)); ar = list(ex.map(lambda u: g(u['banner'], (480, 222), 0), U_))
+    a = Image.new('RGBA', (1024, (len(ti) + 15) // 16 * 64))
+    for k, i in enumerate(ti): d_ = Image.new('RGBA', (64, 64), (18, 20, 24, 255)); d_.putalpha(i.getchannel('A')); a.paste(d_, (k % 16 * 64, k // 16 * 64))
+    b = Image.new('RGB', (3840, (len(ar) + 7) // 8 * 222))
+    for k, i in enumerate(ar): b.paste(i, (k % 8 * 480, k // 8 * 222))
+    a.save(OUT + '/sinergias.webp', quality=90); b.save(OUT + '/arte.webp', quality=72, method=6)
+    print('artes novas:', len(ar), 'campeoes,', len(ti), 'sinergias')
+    return r_
+def hash_(x):
+    import hashlib; return hashlib.md5('|'.join(x).encode()).hexdigest()
+ARTE = safe(artes)() or {k: OLD[k] for k in ('art', 'tri', 'artsrc') if k in OLD}
+print('sinergias ligadas', len(ARTE.get('tri', [])), 'sem par', [t for t in tr if t not in [x[0] for x in ARTE.get('tri', [])]])
 comps.sort(key=lambda c: 'SABCD'.find(c['tier']))
 print('comps extras', extra, '| heroicas', sum(c.get('tag') == 'h' for c in comps), '| com condicao', sum('cond' in c for c in comps))
 det = get('https://op.gg/pt/tft/meta-trends/comps/' + (re.findall(r'/tft/meta-trends/comps/([a-z0-9-]+)"', P['en']) or ['bodyguard-jax'])[0])
@@ -470,7 +513,7 @@ for q, n in enumerate(used):
     sheet.paste(Image.open(IMG + '/' + n + '.webp').convert('RGB').resize((96, 96), Image.LANCZOS), (q % 16 * 96, q // 16 * 96))
 sheet.save(OUT + '/icones.webp', quality=82)
 asheet.save(OUT + '/augments.webp', quality=82)
-M = dict(icons=used, updated=datetime.datetime.now(datetime.timezone.utc).strftime('%Y-%m-%dT%H:%MZ'), patch=patch, set=setn, cnd=cnd,
+M = dict(icons=used, updated=datetime.datetime.now(datetime.timezone.utc).strftime('%Y-%m-%dT%H:%MZ'), patch=patch, set=setn, cnd=cnd, **ARTE,
   next=[nx.group(1), nx.group(2)] if nx else None, comps=comps, traits=tr, items=I, comp=C, arts=list(arts.values()), augs=A, an=len(q_a), early=early, ta=TA, faces=F, ch=[[chn.get(i, i)] + CS[i] for i in cids], odds=odds, pool=pool)
 json.dump(M, open(OUT + '/meta.json', 'w'), ensure_ascii=False, separators=(',', ':'))
 print('patch', patch, '| campeoes', len(CS), '| itens com campeoes', sum('h' in v for v in I.values()), 'de', len(want), '| linhas', sum(len(v.get('h', [])) for v in I.values()), '| comps', len(comps), '| itens', len(I), '| artefatos', len(arts), sum('hold' in a for a in arts.values()), sum('id' in a for a in arts.values()),
