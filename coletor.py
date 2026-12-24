@@ -373,6 +373,7 @@ for c in X:
     if not c: continue
     c['units'] = [u for u in c['units'] if u]
     if len(c['units']) < 6 or not any(u['it'] for u in c['units']): continue
+    if c['avg'] and c['avg'] < 3.3 and not c.get('games'): continue  # tabuleiro final perfeito, sem amostra: numero enganoso
     A_ = {u['id'] for u in c['units']}
     sim, d = max(((len(A_ & {u['id'] for u in d['units']}) / len(A_ | {u['id'] for u in d['units']}), -k, d) for k, d in enumerate(comps)), key=lambda x: x[:2])[::2]
     if c.get('early'): early.append(dict(c=d['n'] if sim >= .5 else '', t=c['tier'], n=c['n'], avg=c['avg'], b=c.pop('early')))
@@ -445,17 +446,16 @@ except Exception: OLD = {}
 def artes():
     J = json.loads(get('https://www.aitft.com/jcc-s19.json')); H = 'https://www.aitft.com'
     mem = {t['name']: [CNU[u['id']] for u in J['units'] if t['name'] in u['traits'] and u['id'] in CNU] for t in J['traits']}
-    # liga cada sinergia chinesa a inglesa comparando quantas unidades dela aparecem nas comps do OP.GG
-    base = [({re.sub(r'^\d+ ', '', t): int(t.split(' ')[0]) for t in c['traits'] if t[0].isdigit()}, {u['n'] for u in c['units']}) for c in comps if not c.get('src')]
-    P_ = []
-    for n, us in mem.items():
-        for e in tr:
-            v = [(b[0].get(e, 0), len(b[1] & set(us))) for b in base]; v = [x for x in v if x[0] or x[1]]
-            if v and any(x[0] for x in v): P_.append((sum(x[0] == x[1] for x in v) / len(v), len(v), n, e))
-    FX = {'五杀乐队': 'Pentakill', '摇滚恶魔': 'Rock', 'K/DA': 'K/DA', '真实伤害': 'True Damage', '天才': 'Prodigy', '离子火花': 'Ionic Spark', '经纪人': 'Manager', '说唱女王': 'Freestyle'}
-    par = {n: e for n, e in FX.items() if n in mem and e in tr}
-    for s, _, n, e in sorted(P_, reverse=True):
+    # liga cada sinergia chinesa a inglesa pela lista de campeoes (pagina de cada campeao no OP.GG)
+    men = {}
+    for k, ts in TRC.items():
+        for t in ts: men.setdefault(t, set()).add(chn.get(k, k))
+    P_ = sorted(((len(set(us) & v) / len(set(us) | v), n, e) for n, us in mem.items() for e, v in men.items()), reverse=True)
+    par = {}
+    for s, n, e in P_:
         if s >= .5 and n not in par and e not in par.values(): par[n] = e
+    print('sinergias com lista diferente:', [(e, round(s, 2)) for s, n, e in P_ if par.get(n) == e and s < 1])
+    assert len(par) >= 20, 'poucas sinergias ligadas'
     T_ = [t for t in J['traits'] if t['name'] in par]
     nv = {par[t['name']]: sorted(b['count'] for b in t['breakpoints']) for t in T_}
     for c in comps:
@@ -481,8 +481,12 @@ def artes():
 def hash_(x):
     import hashlib; return hashlib.md5('|'.join(x).encode()).hexdigest()
 # ---- builds reais de tres itens com artefato ou emblema (pagina de cada campeao no OP.GG): I[item]['bl'] = [[campeao, [3 itens], media, top4, vitoria, jogos]]
+TRC = {}
 def trios(i):
-    s = get('https://op.gg/tft/meta-trends/champion/' + i).replace('\\"', '"'); L = {}
+    s = get('https://op.gg/tft/meta-trends/champion/' + i)
+    w = [html.unescape(x).strip() for x in re.split(r'<[^>]+>', re.sub(r'(?is)<(script|style|svg)\b.*?</\1>', '', s))]; w = [x for x in w if x]
+    if 'Ability' in w: TRC[i] = [x for x in w[max(0, w.index('Ability') - 7):w.index('Ability')] if x in tr]
+    s = s.replace('\\"', '"'); L = {}
     for m in re.finditer(r'"itemNames":\[([^\]]*)\],"itemCount":\d+,"totalChampionCount":\d+,"totalCount":(\d+),"winCount":\d+,"top4Count":\d+,"avgPlacement":([\d.]+),"winRate":([\d.]+),"top4Rate":([\d.]+)', s):
         t = re.findall(r'"(\w+)"', m.group(1))
         if len(t) == 3 and all(x in I for x in t): L[tuple(sorted(t))] = [float(m.group(3)), round(float(m.group(5)) * 100, 1), round(float(m.group(4)) * 100, 1), int(m.group(2))]
