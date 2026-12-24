@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # Coletor do Guia TFT. Uso: python3 -I atualizar.txt PASTA_DO_SITE
-# Le OP.GG, TFT Analytics, TFTguide, BunnyMuffins e tft.build; grava PASTA/meta.json e junta os icones em PASTA/icones.webp.
+# Le OP.GG, TFT Analytics, TFTguide, BunnyMuffins, tft.build e aitft (servidor chines); grava PASTA/meta.json e junta os icones em PASTA/icones.webp.
 # Sai com erro, sem gravar nada, se alguma fonte essencial mudar de formato.
 import sys, re, json, html, os, subprocess, datetime
 from concurrent.futures import ThreadPoolExecutor
@@ -404,6 +404,41 @@ for c in X:
     if tg and len(c.get('eb', [])) > 2: early.append(dict(c=c['n'], t=c['tier'], n=c['n'], avg=None, b=[[len(c['eb']), c['eb']]]))
     c.pop('eb', None)
     comps.append(c); extra[c['src']] = extra.get(c['src'], 0) + 1
+# ---- servidor chines (aitft.com): numeros proprios em c['cn']; codigos seguem a ordem alfabetica em ingles por custo
+CN1 = {11550: "Elise|Gnar|Katarina|Kayn|Kennen|Kobuko|Lillia|Neeko|Olaf|Sett|Taric|Varus|Yunara|Ziggs|Zoe",
+  12550: "Annie|Ashe|Camille|Ezreal|Gragas|Illaoi|Jax|Karthus|Lucian|Lulu|Lux|Nasus|Qiyana|Renata Glasc|Renekton|Samira|Tristana|Seraphine",
+  13550: "Alune|Amumu|Braum|Briar|Bard|Ekko|Evelynn|Galio|K'Sante|Kai'Sa|Malzahar|Senna||Swain|Syndra|Tibbers|Viego|Yuumi",
+  14550: "Ahri|Alistar|Aurora|Draven|Garen|Graves|Jhin|Jinx|Kayle|Leona|Locke|Mel|Shyvana|Thresh|Vayne|Wukong|Xayah|Yasuo|Yone|Yorick|Zac",
+  15550: "Akali|Akali (True Damage)|Aphelios|Dr. Mundo|Gwen|Lee Sin|Miss Fortune|Mordekaiser|Nidalee|Nunu & Willump|Pyke|Rell||Taliyah|Twisted Fate|Vi|Vladimir|Zeri",
+  17550: "Baron Nashor|Janna|Smeech|Sona|Teemo||||||Rakan"}
+CNU = {str(k + j): n for k, v in CN1.items() for j, n in enumerate(v.split('|')) if n}
+CNC = {'1001': 'B.F. Sword', '1002': 'Recurve Bow', '1003': 'Needlessly Large Rod', '1004': 'Tear of the Goddess', '1005': 'Chain Vest', '1006': 'Negatron Cloak', '1007': "Giant's Belt", '1009': 'Sparring Gloves'}
+def china():
+    J = json.loads(get('https://www.aitft.com/jcc-s19.json')); st = J['stats']
+    assert st['patch'][:4] == patch[:4], 'patch chines ' + st['patch'] + ' diferente de ' + patch
+    nm = {i['name']: CNC[i['id']] for i in J['items'] if i['id'] in CNC}
+    rec_ = {tuple(sorted(map(key, v['r']))): i for i, v in I.items() if v.get('r')}
+    ci_ = {i['id']: rec_.get(tuple(sorted(key(nm.get(x, '?')) for x in i['recipes']))) for i in J['items'] if len(i['recipes']) == 2}
+    L, new = [], 0
+    for l in st['lineups']:
+        if l['sampleCount'] < st['lineupMinSample']: continue
+        us = [u and dict(u, it=[ci_[x] for x in w.get('items', []) if ci_.get(x)][:3]) for w in l['roster'] for u in [unit(CNU.get(w['id'], '?'), (), 3 if w.get('stars') == 3 else 0)]]
+        if not all(us): print('aviso: campeao chines sem par', [w['name'] for w, u in zip(l['roster'], us) if not u])
+        us = [u for u in us if u]; ids = {u['id'] for u in us}
+        car = {CNU.get(w['id']) for w in l['roster'] if w.get('role') == 'carry'}
+        cn = dict(t=l['tier'], avg=round(l['avgPlacement'], 2), top4=round(l['top4Rate'], 1), win=round(l['topRate'], 1), games=l['sampleCount'], rare=int(l['sampleCount'] * 100 / st['games'] < 2 and l['sampleCount'] >= 200 and l['top4Rate'] >= 48))
+        P_ = [d for d in comps if ('h' == d.get('tag')) == bool(l['requiredAugments'])]
+        def sc(d):
+            B_ = {u['id'] for u in d['units']}; return len(ids & B_) / len(ids | B_) + (1 if l['requiredAugments'] and any(d['n'].find(x) >= 0 for x in car if x) else 0)
+        L.append((l, us, cn, sorted(((sc(d), -k, d) for k, d in enumerate(P_)), key=lambda x: x[:2])[-1:]))
+    for l, us, cn, b in sorted(L, key=lambda x: -(x[3][0][0] if x[3] else 0)):
+        if b and b[0][0] >= .5 and 'cn' not in b[0][2]: b[0][2]['cn'] = cn; continue
+        if cn['avg'] > 4.6 or cn['games'] < 200: continue
+        q = sorted(us, key=lambda u: -len(u['it'])); w = ' '.join(u['n'] for u in q[:2])
+        comps.append(dict(tier=cn['t'], n=w + ' · China', pt=w + ' (China)', avg=None, top4=None, win=None, games=None, diff='', style='', traits=[], units=q, src='China', url='https://www.aitft.com/jcc/lineups', cn=cn, id='')); new += 1
+    print('china:', len(L), 'comps,', sum('cn' in c for c in comps), 'ligadas,', new, 'novas', [(c['pt'], c['cn']['t'], c['cn']['avg']) for c in comps if 'cn' in c])
+    return st['updatedAt'][:10]
+cnd = safe(china)()
 comps.sort(key=lambda c: 'SABCD'.find(c['tier']))
 print('comps extras', extra, '| heroicas', sum(c.get('tag') == 'h' for c in comps), '| com condicao', sum('cond' in c for c in comps))
 det = get('https://op.gg/pt/tft/meta-trends/comps/' + (re.findall(r'/tft/meta-trends/comps/([a-z0-9-]+)"', P['en']) or ['bodyguard-jax'])[0])
@@ -435,7 +470,7 @@ for q, n in enumerate(used):
     sheet.paste(Image.open(IMG + '/' + n + '.webp').convert('RGB').resize((96, 96), Image.LANCZOS), (q % 16 * 96, q // 16 * 96))
 sheet.save(OUT + '/icones.webp', quality=82)
 asheet.save(OUT + '/augments.webp', quality=82)
-M = dict(icons=used, updated=datetime.datetime.now(datetime.timezone.utc).strftime('%Y-%m-%dT%H:%MZ'), patch=patch, set=setn,
+M = dict(icons=used, updated=datetime.datetime.now(datetime.timezone.utc).strftime('%Y-%m-%dT%H:%MZ'), patch=patch, set=setn, cnd=cnd,
   next=[nx.group(1), nx.group(2)] if nx else None, comps=comps, traits=tr, items=I, comp=C, arts=list(arts.values()), augs=A, an=len(q_a), early=early, ta=TA, faces=F, ch=[[chn.get(i, i)] + CS[i] for i in cids], odds=odds, pool=pool)
 json.dump(M, open(OUT + '/meta.json', 'w'), ensure_ascii=False, separators=(',', ':'))
 print('patch', patch, '| campeoes', len(CS), '| itens com campeoes', sum('h' in v for v in I.values()), 'de', len(want), '| linhas', sum(len(v.get('h', [])) for v in I.values()), '| comps', len(comps), '| itens', len(I), '| artefatos', len(arts), sum('hold' in a for a in arts.values()), sum('id' in a for a in arts.values()),
