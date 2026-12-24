@@ -7,6 +7,7 @@ m = json.loads((raiz / 'site/meta.json').read_text('utf8'))
 g = json.loads((raiz / 'site/guia.json').read_text('utf8'))
 assert len(m['comps']) >= 15 and len(m['items']) >= 80 and len(m['arts']) >= 20, 'dados incompletos'
 assert all(c['avg'] and c['top4'] and c['win'] for c in m['comps'][:10]), 'comps sem numeros'
+assert sum('h' in v for v in m['items'].values()) >= 80, 'itens sem numeros por campeao'
 assert g['comps'] and g['sit'], 'guia vazio'
 
 saida.mkdir(parents=True, exist_ok=True)

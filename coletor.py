@@ -28,7 +28,7 @@ URLS = dict(en='https://op.gg/tft/meta-trends/comps', pt='https://op.gg/pt/tft/m
   auen='https://op.gg/tft/meta-trends/augments', aupt='https://op.gg/pt/tft/meta-trends/augments',
   ta='https://tftanalytics.com/en/', taaug='https://tftanalytics.com/en/augments', tait='https://tftanalytics.com/en/items',
   odds='https://tftanalytics.com/en/tools/roll-odds', orn='https://tftguide.org/en/items/ornns',
-  hold='https://bunnymuffins.lol/artifact-items/', build='https://tft.build/items/', champs='https://tft.build/champions/', bhome='https://tft.build/')
+  hold='https://bunnymuffins.lol/artifact-items/', build='https://tft.build/items/', champs='https://tft.build/champions/', chs='https://op.gg/tft/meta-trends/champion', bhome='https://tft.build/')
 with ThreadPoolExecutor(8) as ex:
     P = dict(zip(URLS, ex.map(get, URLS.values())))
 U = html.unescape
@@ -111,6 +111,26 @@ for m in re.finditer(r'\| ([^|:]+?) \| : ([^|+]+?) \+ ([^|]+?) (?=\|)', tt):
 for i, r in rec.items(): I[i]['r'] = r
 assert len(rec) > 35, 'receitas'
 
+# ---- numeros de cada campeao, e de cada campeao com cada item (OP.GG, ranqueado, todos os elos)
+def chrows(page):
+    o = {}
+    for r in re.findall(r'<tr.*?</tr>', page, re.S):
+        m = re.search(r'/champion/(\w+)"', r)
+        if not m: continue
+        v = [re.sub('<[^>]+>', '', x).strip() for x in re.findall(r'<td[^>]*>(.*?)</td>', r, re.S)]
+        n = [x for x in v if re.fullmatch(r'[\d.,]+%?', x)][:4]
+        if len(n) == 4 and n[1].endswith('%') and n[2].endswith('%'): o.setdefault(m.group(1), [num(n[0]), num(n[1]), num(n[2]), int(num(n[3]))])
+    return o
+CS = chrows(P['chs'])
+assert len(CS) > 50, 'OP.GG campeoes mudou de formato'
+cids = list(CS)
+want = [i for i in I if '_Component_' not in i]
+with ThreadPoolExecutor(6) as ex: IP = dict(zip(want, ex.map(lambda i: chrows(get('https://op.gg/tft/meta-trends/item/' + i)), want)))
+for i, rows in IP.items():
+    h = [[cids.index(c)] + v for c, v in rows.items() if c in CS and v[3] >= 50]
+    if h: I[i]['h'] = sorted(h, key=lambda x: x[1])
+assert sum('h' in I[i] for i in want) > len(want) * .7, 'OP.GG itens por campeao mudou de formato'
+
 # ---- artefatos
 ot, bt, ht = text(P['orn']), text(P['bhome']), text(P['hold'])
 arts = {}
@@ -180,10 +200,19 @@ def fetch(j):
             open(p, 'wb').write(b); return True
     return False
 faces = {}
+chn = {}
+for pg in ('iten', 'chs'):
+    for n, i in re.findall(r'aria-label="([^"]+)"[^>]*href="[^"]*/champion/(\w+)"', P[pg]) + [(n, i) for i, n in re.findall(r'href="[^"]*/champion/(\w+)"[^>]*aria-label="([^"]+)"', P[pg])]: chn[i] = U(n)
 for n, i in re.findall(r'aria-label="([^"]+)"[^>]*href="[^"]*/champion/(\w+)"', P['iten']) + [(n, i) for i, n in re.findall(r'href="[^"]*/champion/(\w+)"[^>]*aria-label="([^"]+)"', P['iten'])]:
     faces[U(n)] = i
 for c in comps:
-    for u in c['units']: faces.setdefault(u['n'], u['id'])
+    for u in c['units']: faces.setdefault(u['n'], u['id']); chn.setdefault(u['id'], u['n'])
+for r in re.findall(r'<tr.*?</tr>', P['chs'], re.S):
+    i = re.search(r'/champion/(\w+)"', r)
+    if i and i.group(1) not in chn:
+        w = [x for x in (U(re.sub('<[^>]+>', '', x)).strip() for x in re.findall(r'<td[^>]*>(.*?)</td>', r, re.S)) if re.search('[A-Za-z]', x)]
+        if w: chn[i.group(1)] = w[0]
+for i in cids: faces.setdefault(chn.get(i, i), i)
 units = set(faces.values())
 comp7 = {'B.F. Sword':'BFSword','Chain Vest':'ChainVest','Frying Pan':'FryingPan',"Giant's Belt":'GiantsBelt','Needlessly Large Rod':'NeedlesslyLargeRod','Negatron Cloak':'NegatronCloak','Recurve Bow':'RecurveBow','Sparring Gloves':'SparringGloves','Spatula':'Spatula','Tear of the Goddess':'TearOfTheGoddess'}
 jobs = [(imgid(i) + '.webp', ['champions/' + i.lower() + '.webp']) for i in units]
@@ -201,6 +230,7 @@ C = {k: dict(img='component' + key(v), pt=cpt.get(v, k)) for k, v in comp7.items
 for c in comps:
     c.pop('id')
     for u in c['units']:
+        if u['id'] in CS: u['k'] = cids.index(u['id'])
         nm = key(u['n'].split(' & ')[0]); u['c'] = cost.get(nm) or next((v for k, v in cost.items() if nm and (k.startswith(nm) or nm.startswith(k))), 0)
         u['img'] = imgid(u.pop('id')) if ok.get(imgid(u['id']) + '.webp') else ''
 def cst(n):
@@ -219,7 +249,7 @@ for q, n in enumerate(used):
     sheet.paste(Image.open(IMG + '/' + n + '.webp').convert('RGB').resize((96, 96), Image.LANCZOS), (q % 16 * 96, q // 16 * 96))
 sheet.save(OUT + '/icones.webp', quality=82)
 M = dict(icons=used, updated=datetime.datetime.now(datetime.timezone.utc).strftime('%Y-%m-%dT%H:%MZ'), patch=patch, set=setn,
-  next=[nx.group(1), nx.group(2)] if nx else None, comps=comps, traits=tr, items=I, comp=C, arts=list(arts.values()), augs=A, ta=TA, faces=F, odds=odds, pool=pool)
+  next=[nx.group(1), nx.group(2)] if nx else None, comps=comps, traits=tr, items=I, comp=C, arts=list(arts.values()), augs=A, ta=TA, faces=F, ch=[[chn.get(i, i)] + CS[i] for i in cids], odds=odds, pool=pool)
 json.dump(M, open(OUT + '/meta.json', 'w'), ensure_ascii=False, separators=(',', ':'))
-print('patch', patch, '| comps', len(comps), '| itens', len(I), '| artefatos', len(arts), sum('hold' in a for a in arts.values()), sum('id' in a for a in arts.values()),
+print('patch', patch, '| campeoes', len(CS), '| itens com campeoes', sum('h' in v for v in I.values()), 'de', len(want), '| linhas', sum(len(v.get('h', [])) for v in I.values()), '| comps', len(comps), '| itens', len(I), '| artefatos', len(arts), sum('hold' in a for a in arts.values()), sum('id' in a for a in arts.values()),
   '| aumentos', len(A), sum(1 for a in A if a['d']), '| TA', len(TA), '| odds', len(odds), pool, '| sem custo', {u['n'] for c in comps for u in c['units'] if not u['c']}, '| icones faltando', miss, '| proximo', M['next'], '| rostos', len(F), [n for n in F if not F[n]['img'] or not F[n]['c']], '| tb', [(a['n'], a.get('tb')) for a in arts.values()], '| comps pt', len(cpt), cpt)
