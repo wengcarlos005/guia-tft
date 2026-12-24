@@ -1,6 +1,6 @@
 # Guia TFT do meta
 
-Guia de Teamfight Tactics em português: comps, itens, artefatos, aumentos e busca.
+Guia de Teamfight Tactics em português: comps, itens, artefatos, augments, early game, comps heroicas e situacionais, e busca.
 
 **Site:** https://wengcarlos005.github.io/guia-tft/
 

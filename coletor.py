@@ -27,7 +27,7 @@ URLS = dict(en='https://op.gg/tft/meta-trends/comps', pt='https://op.gg/pt/tft/m
   iten='https://op.gg/tft/meta-trends/item', itpt='https://op.gg/pt/tft/meta-trends/item',
   auen='https://op.gg/tft/meta-trends/augments', aupt='https://op.gg/pt/tft/meta-trends/augments',
   ta='https://tftanalytics.com/en/', taaug='https://tftanalytics.com/en/augments', tait='https://tftanalytics.com/en/items',
-  odds='https://tftanalytics.com/en/tools/roll-odds', orn='https://tftguide.org/en/items/ornns',
+  odds='https://tftanalytics.com/en/tools/roll-odds', orn='https://tftguide.org/en/items/ornns', tgi='https://tftguide.org/en/tierlist/style/all',
   hold='https://bunnymuffins.lol/artifact-items/', build='https://tft.build/items/', champs='https://tft.build/champions/', chs='https://op.gg/tft/meta-trends/champion', tac='https://tftanalytics.com/en/comps', nin='https://tft.ninja/comps', bco='https://tft.build/comps/', bau='https://tft.build/augments/', bhome='https://tft.build/')
 with ThreadPoolExecutor(8) as ex:
     P = dict(zip(URLS, ex.map(get, URLS.values())))
@@ -315,6 +315,49 @@ def build(u):
         eb.append([int(m.group(2)), [u_['n'] for u_ in map(unit, re.findall(r'\[([^\]]+)\]', m.group(3))) if u_]])
     return dict(early=eb, tier=a.group(1), n=a.group(3), avg=float(a.group(4)), top4=float(a.group(5)), win=None, games=int(num(a.group(6))), diff='', style=(a.group(2) or ''), traits=[],
         units=[unit(x, its.get(x, ())) for x in re.findall(r'\[([^\]]+)\]', us.group(1))], src='tft.build', url='https://tft.build' + u)
+def tgimgs(h):
+    # (tipo, id, nome, estrelas) na ordem da pagina
+    out, st = [], 0
+    for m in re.finditer(r'd="M8 1\.75|<img alt="([^"]*)"[^>]*?%2F(champions|items|augments)%2F([\w-]+)\.webp', h):
+        if not m.group(2): st += 1; continue
+        out.append((m.group(2), m.group(3), U(m.group(1)), 3 if st >= 3 else 0)); st = 0
+    return out
+opid = {i.lower(): i for i in idof.values()}
+def tgunits(h):
+    us = []
+    for k, i, n, st in tgimgs(h):
+        if k == 'champions': us.append([n if key(n) in idof else opid.get(i.lower(), ''), [], st])
+        elif k == 'items' and us: us[-1][1].append(n)
+    return us
+TIT = {'1': 'Reroll 5', '2': 'Reroll 6', '3': 'Reroll 7'}
+def guide(a):
+    tier, u, carry, cond = a
+    h = re.sub(r'(?is)<(script|style)\b.*?</\1>', '', get('https://tftguide.org' + u))
+    i = [h.find(w) for w in ('Best Augments', 'Augment Priority', 'Early Game', 'Item Priority')]
+    if min(i) < 0 or i != sorted(i): return
+    n = text(re.search(r'(?s)<title>(.*?)</title>', h).group(1)).strip(' |')
+    y = re.search(r'Playstyle: ([^|]+)', text(h)); y = y.group(1).strip() if y else ''
+    y = TIT.get(y[:1], '') if 'Reroll' in y else ' '.join(re.findall(r'Fast \d', y)[:1])
+    arts, j = [], h.find('Artifact Priority')
+    if j > 0:
+        e = h.find('>Flex<', j)
+        for w, its, _ in tgunits(h[j:e if e > 0 else h.find('Stage-by-Stage', j)]):
+            q = [byname[key(x)] for x in its if key(x) in byname and 'rtifact' in byname[key(x)]]
+            if w and q: arts.append([chn.get(idof.get(key(w), w), w), q])
+    eb = [x['n'] for x in (unit(*w) for w in tgunits(h[i[2]:i[3]]) if w[0]) if x]
+    c = dict(tier=tier, n=n, avg=None, top4=None, win=None, games=None, diff='', style=y, traits=[], src='TFTguide', url='https://tftguide.org' + u,
+        units=[unit(*w) for w in tgunits(h[i[1]:i[2]]) if w[0]], eb=eb, arts=arts,
+        augs=[x[2] for x in tgimgs(h[i[0]:i[1]]) if x[0] == 'augments'])
+    if cond: c['cond'] = cond
+    if cond and 'HeroAugment' in cond[2]: c['tag'] = 'h'; c['hero'] = chn.get(opid.get(carry.lower()), carry)
+    return c
+def tglist():
+    h, L = re.sub(r'(?is)<(script|style)\b.*?</\1>', '', P['tgi']), []
+    for b in re.split(r'(?=alt="Tier [SABCD] icon for ranking")', h)[1:]:
+        for m in re.finditer(r'(?s)href="(/en/tierlist/(?!style/)[^"]+)"(.*?)</a>', b):
+            g = tgimgs(m.group(2)); c_ = [x for x in g if x[0] != 'champions']
+            L.append((b[10], m.group(1), next((x[1] for x in g if x[0] == 'champions'), ''), None if not c_ else ['a' if c_[0][0] == 'augments' else 'i', c_[0][2] if c_[0][0] == 'augments' else byname.get(key(c_[0][2]), ''), c_[0][1]]))
+    return L
 def safe(f):
     def g(*a):
         try: return f(*a)
@@ -324,6 +367,7 @@ with ThreadPoolExecutor(6) as ex:
     X = list(ex.map(safe(ta_comp), dict.fromkeys(re.findall(r'href="(/en/comps/[^"#?]+)"', P['tac']))))
     X += safe(lambda: list(ninja()))() or []
     X += list(ex.map(safe(build), dict.fromkeys(re.findall(r'href="(/comps/[a-z0-9-]+/)"', P['bco']))))
+    X += list(ex.map(safe(guide), safe(tglist)() or []))
 extra, early = {}, []
 for c in X:
     if not c: continue
@@ -332,7 +376,13 @@ for c in X:
     A_ = {u['id'] for u in c['units']}
     sim, d = max(((len(A_ & {u['id'] for u in d['units']}) / len(A_ | {u['id'] for u in d['units']}), -k, d) for k, d in enumerate(comps)), key=lambda x: x[:2])[::2]
     if c.get('early'): early.append(dict(c=d['n'] if sim >= .5 else '', t=c['tier'], n=c['n'], avg=c['avg'], b=c.pop('early')))
-    if sim >= .7:
+    tg = c['src'] == 'TFTguide'
+    if tg and c.get('cond'): c['cond'] = c['cond'][:2]
+    if tg and sim >= .6 and c.get('tag') != 'h':
+        for k in ('cond', 'augs', 'arts'):
+            if c.get(k): d.setdefault(k, c[k])
+        continue
+    if sim >= .7 and not tg:
         B_ = {u['id']: u['n'] for u in d['units']}
         v = dict(s=c['src'], avg=c['avg'], top4=c['top4'], url=c['url'], out=[n for i, n in B_.items() if i not in A_], inn=[u['n'] for u in c['units'] if u['id'] not in B_])
         if v['inn'] and not any(set(v['inn']) == set(w['inn']) and set(v['out']) == set(w['out']) for w in d.get('var', [])): d.setdefault('var', []).append(v)
@@ -347,12 +397,15 @@ for c in X:
     for a_ in sorted(tr, key=len, reverse=True): w = re.sub(r'\b' + re.escape(a_) + r'\b', tr[a_], w)
     if key(w) in idof and c['traits']: w += ' ' + tr.get(c['traits'][0], c['traits'][0])
     while any(w == d['pt'] for d in comps): w += ' (' + c['src'] + ')'
+    if c.get('hero'): w = c['hero'] + ' (augment heroico)'
     c['pt'] = w; c['n'] += ' · ' + c['src']; c['id'] = ''
     for e_ in early:
         if e_['n'] + ' · tft.build' == c['n']: e_['c'] = c['n']
+    if tg and len(c.get('eb', [])) > 2: early.append(dict(c=c['n'], t=c['tier'], n=c['n'], avg=None, b=[[len(c['eb']), c['eb']]]))
+    c.pop('eb', None)
     comps.append(c); extra[c['src']] = extra.get(c['src'], 0) + 1
 comps.sort(key=lambda c: 'SABCD'.find(c['tier']))
-print('comps extras', extra)
+print('comps extras', extra, '| heroicas', sum(c.get('tag') == 'h' for c in comps), '| com condicao', sum('cond' in c for c in comps))
 det = get('https://op.gg/pt/tft/meta-trends/comps/' + (re.findall(r'/tft/meta-trends/comps/([a-z0-9-]+)"', P['en']) or ['bodyguard-jax'])[0])
 cpt = {}
 for u in ['bodyguard-jax', 'classical-jhin', 'juggernaut-vayne', 'jazz-jinx']:

@@ -16,7 +16,7 @@ for pasta in ('site', 'app'):
 
 h = (saida / 'index.html').read_text('utf8')
 h, n = re.subn(r'<meta name="claude:search"[^>]*>', '''<meta name="description" content="Guia de TFT em português: comps do meta, itens, artefatos do Ornn e augments do patch atual.">
-<meta name="theme-color" content="#240a1c"><meta property="og:title" content="Guia TFT do meta"><meta property="og:description" content="O que jogar agora no TFT: comps, itens, artefatos e augments.">
+<meta name="theme-color" content="#14161a"><meta property="og:title" content="Guia TFT do meta"><meta property="og:description" content="O que jogar agora no TFT: comps, itens, artefatos e augments.">
 <link rel="manifest" href="manifest.webmanifest"><link rel="icon" href="icon-192.png"><link rel="apple-touch-icon" href="icon-180.png">''', h)
 assert n == 1
 assert h.count('</body>') == 1
