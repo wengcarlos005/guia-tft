@@ -480,6 +480,22 @@ def artes():
     return r_
 def hash_(x):
     import hashlib; return hashlib.md5('|'.join(x).encode()).hexdigest()
+# ---- builds reais de tres itens com artefato ou emblema (pagina de cada campeao no OP.GG): I[item]['bl'] = [[campeao, [3 itens], media, top4, vitoria, jogos]]
+def trios(i):
+    s = get('https://op.gg/tft/meta-trends/champion/' + i).replace('\\"', '"'); L = {}
+    for m in re.finditer(r'"itemNames":\[([^\]]*)\],"itemCount":\d+,"totalChampionCount":\d+,"totalCount":(\d+),"winCount":\d+,"top4Count":\d+,"avgPlacement":([\d.]+),"winRate":([\d.]+),"top4Rate":([\d.]+)', s):
+        t = re.findall(r'"(\w+)"', m.group(1))
+        if len(t) == 3 and all(x in I for x in t): L[tuple(sorted(t))] = [float(m.group(3)), round(float(m.group(5)) * 100, 1), round(float(m.group(4)) * 100, 1), int(m.group(2))]
+    return L
+with ThreadPoolExecutor(8) as ex: TR = list(ex.map(safe(trios), cids))
+for k, L in enumerate(TR):
+    for i in {x for t in L or {} for x in t if 'Artifact' in x or 'emblem' in x.lower()}:
+        V = [(t, v) for t, v in L.items() if i in t and sum('Artifact' in x or 'emblem' in x.lower() for x in t) == 1]
+        if not V: continue
+        mx = max(v[3] for _, v in V); V = [(t, v) for t, v in V if v[3] >= max(40, mx * .15)]
+        if V:
+            t, v = min(V, key=lambda x: x[1][0]); I[i].setdefault('bl', []).append([k, [i] + [x for x in t if x != i], *v])
+print('builds: campeoes', sum(bool(L) for L in TR), 'de', len(cids), '| itens com build', sum('bl' in v for v in I.values()))
 ARTE = safe(artes)() or {k: OLD[k] for k in ('art', 'tri', 'artsrc') if k in OLD}
 print('sinergias ligadas', len(ARTE.get('tri', [])), 'sem par', [t for t in tr if t not in [x[0] for x in ARTE.get('tri', [])]])
 comps.sort(key=lambda c: 'SABCD'.find(c['tier']))
