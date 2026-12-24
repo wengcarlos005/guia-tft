@@ -1,6 +1,6 @@
 // Rede primeiro (dados sempre novos); sem internet, usa a última cópia guardada.
-const N = 'guia-tft-1';
-self.addEventListener('install', e => { self.skipWaiting(); e.waitUntil(caches.open(N).then(c => c.addAll(['./', 'meta.json', 'guia.json', 'icones.webp']))); });
+const N = 'guia-tft-2';
+self.addEventListener('install', e => { self.skipWaiting(); e.waitUntil(caches.open(N).then(c => c.addAll(['./', 'meta.json', 'guia.json', 'icones.webp', 'augments.webp']))); });
 self.addEventListener('activate', e => e.waitUntil(self.clients.claim()));
 self.addEventListener('fetch', e => {
   if (e.request.method !== 'GET') return;

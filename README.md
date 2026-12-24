@@ -4,8 +4,8 @@ Guia de Teamfight Tactics em português: comps, itens, artefatos, aumentos e bus
 
 **Site:** https://wengcarlos005.github.io/guia-tft/
 
-- `site/`: a página. `meta.json` e `icones.webp` são gerados; `guia.json` tem os textos, escritos à mão.
-- `coletor.py`: baixa os números de OP.GG, TFT Analytics, TFTguide, BunnyMuffins e tft.build (`python3 coletor.py site`, precisa de Pillow).
+- `site/`: a página. `meta.json`, `icones.webp` e `augments.webp` são gerados; `guia.json` tem os textos, escritos à mão.
+- `coletor.py`: baixa os números de OP.GG, TFT Analytics, TFTguide, BunnyMuffins, TFT Ninja e tft.build (`python3 coletor.py site`, precisa de Pillow).
 - `montar.py`: confere os dados e monta o site (`python3 montar.py _site`).
 - `.github/workflows/site.yml`: coleta e publica todo dia e a cada mudança na `main`. Se a coleta falhar, o site segue com os dados anteriores.
 

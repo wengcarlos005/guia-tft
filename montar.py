@@ -6,7 +6,7 @@ raiz, saida = Path(__file__).parent, Path(sys.argv[1])
 m = json.loads((raiz / 'site/meta.json').read_text('utf8'))
 g = json.loads((raiz / 'site/guia.json').read_text('utf8'))
 assert len(m['comps']) >= 15 and len(m['items']) >= 80 and len(m['arts']) >= 20, 'dados incompletos'
-assert all(c['avg'] and c['top4'] and c['win'] for c in m['comps'][:10]), 'comps sem numeros'
+assert all(c['avg'] and c['top4'] and (c['win'] or c.get('src')) for c in m['comps'][:10]), 'comps sem numeros'
 assert sum('h' in v for v in m['items'].values()) >= 80, 'itens sem numeros por campeao'
 assert g['comps'] and g['sit'], 'guia vazio'
 
@@ -15,8 +15,8 @@ for pasta in ('site', 'app'):
     shutil.copytree(raiz / pasta, saida, dirs_exist_ok=True)
 
 h = (saida / 'index.html').read_text('utf8')
-h, n = re.subn(r'<meta name="claude:search"[^>]*>', '''<meta name="description" content="Guia de TFT em português: comps do meta, itens, artefatos do Ornn e aumentos do patch atual.">
-<meta name="theme-color" content="#240a1c"><meta property="og:title" content="Guia TFT do meta"><meta property="og:description" content="O que jogar agora no TFT: comps, itens, artefatos e aumentos.">
+h, n = re.subn(r'<meta name="claude:search"[^>]*>', '''<meta name="description" content="Guia de TFT em português: comps do meta, itens, artefatos do Ornn e augments do patch atual.">
+<meta name="theme-color" content="#240a1c"><meta property="og:title" content="Guia TFT do meta"><meta property="og:description" content="O que jogar agora no TFT: comps, itens, artefatos e augments.">
 <link rel="manifest" href="manifest.webmanifest"><link rel="icon" href="icon-192.png"><link rel="apple-touch-icon" href="icon-180.png">''', h)
 assert n == 1
 assert h.count('</body>') == 1

@@ -28,7 +28,7 @@ URLS = dict(en='https://op.gg/tft/meta-trends/comps', pt='https://op.gg/pt/tft/m
   auen='https://op.gg/tft/meta-trends/augments', aupt='https://op.gg/pt/tft/meta-trends/augments',
   ta='https://tftanalytics.com/en/', taaug='https://tftanalytics.com/en/augments', tait='https://tftanalytics.com/en/items',
   odds='https://tftanalytics.com/en/tools/roll-odds', orn='https://tftguide.org/en/items/ornns',
-  hold='https://bunnymuffins.lol/artifact-items/', build='https://tft.build/items/', champs='https://tft.build/champions/', chs='https://op.gg/tft/meta-trends/champion', bhome='https://tft.build/')
+  hold='https://bunnymuffins.lol/artifact-items/', build='https://tft.build/items/', champs='https://tft.build/champions/', chs='https://op.gg/tft/meta-trends/champion', tac='https://tftanalytics.com/en/comps', nin='https://tft.ninja/comps', bco='https://tft.build/comps/', bau='https://tft.build/augments/', bhome='https://tft.build/')
 with ThreadPoolExecutor(8) as ex:
     P = dict(zip(URLS, ex.map(get, URLS.values())))
 U = html.unescape
@@ -74,9 +74,13 @@ for a, b in zip(en, pt):
         for x, y in zip(a['traits'], b['traits']): tr[x.split(' ', 1)[1]] = y.split(' ', 1)[1]
 comps, seen = [], set()
 for c in en:
-    if c['n'] in seen or not c['units']: continue
-    seen.add(c['n'])
+    if not c['units']: continue
     c['pt'] = ptn.get(c['id'], c['n'])
+    q = sum(x == c['n'] or x.startswith(c['n'] + ' (') for x in seen)
+    if q:
+        if any({u['id'] for u in c['units']} == {u['id'] for u in d['units']} for d in comps): continue
+        c['n'] += f' (variação {q + 1})'; c['pt'] += f' (variação {q + 1})'
+    seen.add(c['n'])
     comps.append(c)
 assert len(comps) >= 15 and all(c['avg'] for c in comps[:10]), 'OP.GG comps mudou de formato'
 patch = re.search(r'patch (\d+\.\d+\w?)', P['en']).group(1)
@@ -173,6 +177,42 @@ if len(AE) == len(AP):
         q = rar.get(key(n), ('', '', ''))
         A.append(dict(en=n, pt=p, t=t, r=q[0], ta=q[1], d=q[2].strip()))
 
+# icone, raridade e efeito que faltam (tft.build)
+gb = re.findall(r'href="(/augments/[^"]+)" data-id="(\w+)"><img[^>]*src="([^"]+)"[^>]*/>([^<]+)</a>', P['bau'])
+nr = re.search(r'Silver (\d+)Gold (\d+)Prismatic (\d+)', text(P['bau']).replace(' | ', ''))
+AI = {}
+if nr:
+    a_, b_ = int(nr.group(1)), int(nr.group(1)) + int(nr.group(2))
+    for k, (u, i, img, n) in enumerate(gb): AI.setdefault(key(U(n).replace('+', 'plus')), ('S' if k < a_ else 'G' if k < b_ else 'P', u, img, i))
+ids = {n: i for i, n, _ in AE}
+byid = {i.lower(): v for v in AI.values() for i in [v[3]]}
+def augx(a):
+    a['pt'] = a['pt'].rstrip('.')
+    x = byid.get(ids.get(a['en'], '').lower()) or AI.get(key(a['en'].replace('+', 'plus')))
+    if not x: return
+    a['r'] = a['r'] or x[0]
+    a['_i'] = x[2]
+    if not a['d']:
+        m = re.search(r'What it does \| [^|]+ \| ([^|]+)', text(get('https://tft.build' + x[1])))
+        if m: a['d'] = m.group(1).strip()
+with ThreadPoolExecutor(6) as ex: list(ex.map(augx, A))
+def aimg(a):
+    if '_i' not in a: return
+    f = IMG + '/aug-' + a['_i'].rsplit('/', 1)[1]
+    if not os.path.exists(f):
+        b = get('https://tft.build' + a['_i'], True)
+        if b[:4] != b'RIFF': return
+        open(f, 'wb').write(b)
+    return f
+with ThreadPoolExecutor(8) as ex: AF = list(ex.map(aimg, A))
+q_a = q = sorted({f for f in AF if f})
+asheet = Image.new('RGB', (16 * 72, max(1, (len(q) + 15) // 16) * 72), (36, 10, 28))
+for k, f in enumerate(q):
+    g_ = Image.open(f).convert('RGBA').resize((72, 72), Image.LANCZOS); asheet.paste(g_, (k % 16 * 72, k // 16 * 72), g_)
+for a, f in zip(A, AF):
+    a.pop('_i', None)
+    if f: a['i'] = q.index(f)
+
 # ---- TFT Analytics (segunda opiniao)
 TA, t0 = {}, text(P['ta'])
 i0 = t0.find('Stats for all')
@@ -213,13 +253,106 @@ for r in re.findall(r'<tr.*?</tr>', P['chs'], re.S):
         w = [x for x in (U(re.sub('<[^>]+>', '', x)).strip() for x in re.findall(r'<td[^>]*>(.*?)</td>', r, re.S)) if re.search('[A-Za-z]', x)]
         if w: chn[i.group(1)] = w[0]
 for i in cids: faces.setdefault(chn.get(i, i), i)
-units = set(faces.values())
+for i in cids: faces[chn.get(i, i)] = i
+units = set(faces.values()) | set(cids)
 comp7 = {'B.F. Sword':'BFSword','Chain Vest':'ChainVest','Frying Pan':'FryingPan',"Giant's Belt":'GiantsBelt','Needlessly Large Rod':'NeedlesslyLargeRod','Negatron Cloak':'NegatronCloak','Recurve Bow':'RecurveBow','Sparring Gloves':'SparringGloves','Spatula':'Spatula','Tear of the Goddess':'TearOfTheGoddess'}
 jobs = [(imgid(i) + '.webp', ['champions/' + i.lower() + '.webp']) for i in units]
 jobs += [(imgid(i) + '.webp', ['items/' + i.lower() + '.webp']) for i in I]
 jobs += [('component' + key(v) + '.webp', ['items/da_component_' + v.lower() + '.webp']) for v in comp7.values()]
 with ThreadPoolExecutor(8) as ex: ok = dict(zip([j[0] for j in jobs], ex.map(fetch, jobs)))
 miss = [k for k, v in ok.items() if not v]
+
+# ---- comps que so outras fontes listam (nao essencial: se uma falhar, segue sem ela)
+idof = {}
+for i, n in list(chn.items()) + [(u['id'], u['n']) for c in comps for u in c['units']]: idof.setdefault(key(n), i)
+idof.update({key(n): i for n, i in faces.items() if key(n) not in idof})
+lock = {u['id'] for c in comps for u in c['units'] if u['lock']}
+def unit(n, its=(), star=0):
+    i = idof.get(key(n))
+    return i and dict(id=i, n=chn.get(i, n), star=star, lock=int(i in lock), it=[byname[key(x)] for x in its if key(x) in byname][:3])
+def plain(h): return html.unescape(re.sub(r'\s+', ' ', re.sub(r'<[^>]+>', '|', re.sub(r'(?i)<img[^>]*\balt="([^"]*)"[^>]*>', r'[\1]', re.sub(r'(?is)<(script|style|svg)\b.*?</\1>', '', h)))))
+STY = r' (Fast \d|Slow ?roll|Slow Roll|Reroll|Standard)\b'
+def ta_comp(u):
+    t = text(get('https://tftanalytics.com' + u))
+    a = re.search(r'\| Tier ([SABCD]) \|', t); b = re.search(r'Average placement ([\d.]+) · top 4 rate ([\d.]+)% · win rate ([\d.]+)%', t)
+    x = re.search(r'\| Units and items \| (.*?) \| Traits \| (.*?) \| Item priority', t); d = re.search(r'Difficulty: (\w+)', t)
+    n = re.search(r'^\W*(.+?) Guide · TFT Set', t)
+    if not (a and b and x and n): return
+    us = []
+    for w in x.group(1).split(' | '):
+        w = w.strip()
+        if w[:2] in (': ', ', '):
+            if us: us[-1][1].append(w[2:])
+        elif w: us.append([w, []])
+    return dict(tier=a.group(1), n=n.group(1), avg=float(b.group(1)), top4=float(b.group(2)), win=float(b.group(3)), games=None, diff=d.group(1) if d else '', style='',
+        traits=[w.strip() for w in x.group(2).split(' | ')], units=[unit(*w) for w in us], src='TFT Analytics', url='https://tftanalytics.com' + u)
+def ninja():
+    t = plain(P['nin']); t = t[t.find('How we grade'):]
+    z = re.split(r'\|Explorer\|', t)
+    for h, b in zip(z, z[1:]):
+        h = [w.strip() for w in h.split('|') if w.strip()]
+        try:
+            q = len(h) - 1 - h[::-1].index('Play Rate')
+            k = next(k for k in range(q - 2, 0, -1) if re.fullmatch('[SABCD]', h[k]) and h[k - 1].startswith(('[', 'Loading')))
+        except (ValueError, StopIteration): continue
+        us, star = [], 0
+        for w in re.findall(r'★★★|\[[^\]]+\]', b):
+            if w == '★★★': star = 3
+            elif key(w) in idof: us.append([w[1:-1], [], star]); star = 0
+            elif us and key(w) in byname: us[-1][1].append(w[1:-1])
+        g = {a: num(v) for v, a in zip(h[q - 1:], h[q:]) if a in ('AVP', 'Win%', 'Top 4%')}
+        if len(g) == 3: yield dict(tier=h[k], n=h[k + 1], avg=g['AVP'], top4=g['Top 4%'], win=g['Win%'], games=None, diff='', style='Reroll' if 'Reroll' in h[k + 1:q] else '', traits=[], units=[unit(*w) for w in us], src='TFT Ninja', url='https://tft.ninja/comps')
+def build(u):
+    t = text(get('https://tft.build' + u))
+    a = re.search(r'\| ([SABC])(Fast \d|Reroll|[A-Z][a-z]+)? \| [^|]+ \| ([^|]+?) comp \| ([\d.]+) avg place · ([\d.]+)% top 4 · ([\d,]+) games', t)
+    f = t.find('Final board Level'); f = t.find('On the board', f)
+    if not a or f < 0: return
+    us = re.match(r'On the board((?: \| \[[^\]]+\])+)', t[f:])
+    if not us: return
+    its = {m.group(1): re.findall(r'\[([^\]]+)\]', m.group(2)) for m in re.finditer(r'\[\]([^|\[]+?)(?:Carry|Tank|Support) ★+((?:\[[^\]]+\][ |]*)+)', t)}
+    eb = []
+    for m in re.finditer(r'(Early|Mid) board Level (\d+)((?: \| \[[^\]]+\])+)', t):
+        eb.append([int(m.group(2)), [u_['n'] for u_ in map(unit, re.findall(r'\[([^\]]+)\]', m.group(3))) if u_]])
+    return dict(early=eb, tier=a.group(1), n=a.group(3), avg=float(a.group(4)), top4=float(a.group(5)), win=None, games=int(num(a.group(6))), diff='', style=(a.group(2) or ''), traits=[],
+        units=[unit(x, its.get(x, ())) for x in re.findall(r'\[([^\]]+)\]', us.group(1))], src='tft.build', url='https://tft.build' + u)
+def safe(f):
+    def g(*a):
+        try: return f(*a)
+        except Exception as e: print('aviso: comp extra ignorada', a, e)
+    return g
+with ThreadPoolExecutor(6) as ex:
+    X = list(ex.map(safe(ta_comp), dict.fromkeys(re.findall(r'href="(/en/comps/[^"#?]+)"', P['tac']))))
+    X += safe(lambda: list(ninja()))() or []
+    X += list(ex.map(safe(build), dict.fromkeys(re.findall(r'href="(/comps/[a-z0-9-]+/)"', P['bco']))))
+extra, early = {}, []
+for c in X:
+    if not c: continue
+    c['units'] = [u for u in c['units'] if u]
+    if len(c['units']) < 6 or not any(u['it'] for u in c['units']): continue
+    A_ = {u['id'] for u in c['units']}
+    sim, d = max(((len(A_ & {u['id'] for u in d['units']}) / len(A_ | {u['id'] for u in d['units']}), -k, d) for k, d in enumerate(comps)), key=lambda x: x[:2])[::2]
+    if c.get('early'): early.append(dict(c=d['n'] if sim >= .5 else '', t=c['tier'], n=c['n'], avg=c['avg'], b=c.pop('early')))
+    if sim >= .7:
+        B_ = {u['id']: u['n'] for u in d['units']}
+        v = dict(s=c['src'], avg=c['avg'], top4=c['top4'], url=c['url'], out=[n for i, n in B_.items() if i not in A_], inn=[u['n'] for u in c['units'] if u['id'] not in B_])
+        if v['inn'] and not any(set(v['inn']) == set(w['inn']) and set(v['out']) == set(w['out']) for w in d.get('var', [])): d.setdefault('var', []).append(v)
+        continue
+    q = re.search(STY, c['n'])
+    if q and not c['style']: c['style'] = q.group(1)
+    c['style'] = re.sub(r'^Fast (\d)$', r'Fast leveling \1', c['style'].replace('Slowroll', 'Reroll').replace('Slow Roll', 'Reroll'))
+    if not c['style'] and any(u['star'] == 3 for u in c['units']): c['style'] = 'Reroll'
+    c['units'].sort(key=lambda u: -len(u['it']))
+    b = re.sub(r'\s+', ' ', re.sub(STY, '', c['n'])).strip()
+    w = b
+    for a_ in sorted(tr, key=len, reverse=True): w = re.sub(r'\b' + re.escape(a_) + r'\b', tr[a_], w)
+    if key(w) in idof and c['traits']: w += ' ' + tr.get(c['traits'][0], c['traits'][0])
+    while any(w == d['pt'] for d in comps): w += ' (' + c['src'] + ')'
+    c['pt'] = w; c['n'] += ' · ' + c['src']; c['id'] = ''
+    for e_ in early:
+        if e_['n'] + ' · tft.build' == c['n']: e_['c'] = c['n']
+    comps.append(c); extra[c['src']] = extra.get(c['src'], 0) + 1
+comps.sort(key=lambda c: 'SABCD'.find(c['tier']))
+print('comps extras', extra)
 det = get('https://op.gg/pt/tft/meta-trends/comps/' + (re.findall(r'/tft/meta-trends/comps/([a-z0-9-]+)"', P['en']) or ['bodyguard-jax'])[0])
 cpt = {}
 for u in ['bodyguard-jax', 'classical-jhin', 'juggernaut-vayne', 'jazz-jinx']:
@@ -248,8 +381,9 @@ sheet = Image.new('RGB', (16 * 96, rows * 96))
 for q, n in enumerate(used):
     sheet.paste(Image.open(IMG + '/' + n + '.webp').convert('RGB').resize((96, 96), Image.LANCZOS), (q % 16 * 96, q // 16 * 96))
 sheet.save(OUT + '/icones.webp', quality=82)
+asheet.save(OUT + '/augments.webp', quality=82)
 M = dict(icons=used, updated=datetime.datetime.now(datetime.timezone.utc).strftime('%Y-%m-%dT%H:%MZ'), patch=patch, set=setn,
-  next=[nx.group(1), nx.group(2)] if nx else None, comps=comps, traits=tr, items=I, comp=C, arts=list(arts.values()), augs=A, ta=TA, faces=F, ch=[[chn.get(i, i)] + CS[i] for i in cids], odds=odds, pool=pool)
+  next=[nx.group(1), nx.group(2)] if nx else None, comps=comps, traits=tr, items=I, comp=C, arts=list(arts.values()), augs=A, an=len(q_a), early=early, ta=TA, faces=F, ch=[[chn.get(i, i)] + CS[i] for i in cids], odds=odds, pool=pool)
 json.dump(M, open(OUT + '/meta.json', 'w'), ensure_ascii=False, separators=(',', ':'))
 print('patch', patch, '| campeoes', len(CS), '| itens com campeoes', sum('h' in v for v in I.values()), 'de', len(want), '| linhas', sum(len(v.get('h', [])) for v in I.values()), '| comps', len(comps), '| itens', len(I), '| artefatos', len(arts), sum('hold' in a for a in arts.values()), sum('id' in a for a in arts.values()),
-  '| aumentos', len(A), sum(1 for a in A if a['d']), '| TA', len(TA), '| odds', len(odds), pool, '| sem custo', {u['n'] for c in comps for u in c['units'] if not u['c']}, '| icones faltando', miss, '| proximo', M['next'], '| rostos', len(F), [n for n in F if not F[n]['img'] or not F[n]['c']], '| tb', [(a['n'], a.get('tb')) for a in arts.values()], '| comps pt', len(cpt), cpt)
+  '| augments', len(A), 'com foto', sum('i' in a for a in A), 'sem raridade', sum(not a['r'] for a in A), '| early', len(early), '| variacoes', sum(len(c.get('var', [])) for c in comps), sum(1 for a in A if a['d']), '| TA', len(TA), '| odds', len(odds), pool, '| sem custo', {u['n'] for c in comps for u in c['units'] if not u['c']}, '| icones faltando', miss, '| proximo', M['next'], '| rostos', len(F), [n for n in F if not F[n]['img'] or not F[n]['c']], '| tb', [(a['n'], a.get('tb')) for a in arts.values()], '| comps pt', len(cpt), cpt)
